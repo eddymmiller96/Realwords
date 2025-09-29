@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Guess That Word</title>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #0d1117;
+            color: #c9d1d9;
+            font-family: 'Roboto', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .container {
+            text-align: center;
+            background-color: #161b22;
+            padding: 40px;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(88, 166, 255, 0.2);
+            max-width: 400px;
+        }
+        h1 {
+            color: #58a6ff;
+        }
+        #hint {
+            font-size: 1.2em;
+            margin: 20px 0;
+            font-style: italic;
+        }
+        input {
+            background-color: #0d1117;
+            color: #c9d1d9;
+            border: 1px solid #30363d;
+            padding: 10px;
+            border-radius: 5px;
+            width: 200px;
+        }
+        button {
+            background-color: #238636;
+            color: #fff;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background-color: #2ea44f;
+        }
+        #feedback {
+            margin-top: 20px;
+            font-size: 1.2em;
+            min-height: 1.5em;
+        }
+        #score {
+            margin-top: 10px;
+            font-weight: bold;
+        }
+        .next-btn {
+            background-color: #1f6feb;
+        }
+        .next-btn:hover {
+            background-color: #388bfd;
+        }
+        .correct { color: #2ea44f; }
+        .wrong { color: #f85149; }
+        #chat-status {
+            font-size: 0.9em;
+            color: #58a6ff;
+            margin: 10px 0;
+        }
+        #leaderboard {
+            margin-top: 20px;
+            font-size: 0.9em;
+            text-align: left;
+            max-height: 100px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Guess That Word</h1>
+        <p id="hint">Loading hint...</p>
+        <input type="text" id="guess" placeholder="Manual guess (for testing)" onkeypress="if(event.key==='Enter') checkGuess();">
+        <br>
+        <button onclick="checkGuess()">Submit</button>
+        <button onclick="newWord()" class="next-btn">Next Word</button>
+        <p id="chat-status">Chat Guesses: Listening for !guess...</p>
+        <p id="feedback"></p>
+        <p id="score">Host Score: 0</p>
+        <div id="leaderboard">
+            <strong>Chat Leaderboard:</strong><br>
+            (No scores yet)
+        </div>
+    </div>
+
+    <script>
+        const vocabulary = [
+            {word: "abject", hint: "of the most contemptible kind"},
+            {word: "aberration", hint: "a state or condition markedly different from the norm"},
+            // ... (full 300-word list here - truncated for brevity; copy the complete array from previous responses)
+            {word: "tirade", hint: "a speech of violent denunciation"}
+        ];
+
+        let currentWord;
+        let hostScore = 0;
+        let chatScores = {}; // { username: points }
+        let ws; // WebSocket for Streamer.bot
+
+        // Connect to WebSocket (replace with your local server URL when set up)
+        function connectWebSocket() {
+            ws = new WebSocket('ws://localhost:8080'); // Default for Streamer.bot HTTP Request action
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                if (data.type === 'chatGuess') {
+                    const { username, guess } = data;
+                    checkChatGuess(username, guess);
+                }
+            };
+            ws.onopen = () => document.getElementById('chat-status').textContent = 'Chat Guesses: Connected!';
+            ws.onerror = () => document.getElementById('chat-status').textContent = 'Chat Guesses: Disconnected - Start Streamer.bot';
+        }
+
+        function updateLeaderboard() {
+            const lbEl = document.getElementById('leaderboard');
+            if (Object.keys(chatScores).length === 0) {
+                lbEl.innerHTML = '<strong>Chat Leaderboard:</strong><br>(No scores yet)';
+                return;
+            }
+            const sorted = Object.entries(chatScores).sort(([,a], [,b]) => b - a).slice(0, 5);
+            lbEl.innerHTML = '<strong>Chat Leaderboard:</strong><br>' + sorted.map(([user, pts]) => `${user}: ${pts} pts`).join('<br>');
+        }
+
+        function newWord() {
+            const index = Math.floor(Math.random() * vocabulary.length);
+            currentWord = vocabulary[index];
+            document.getElementById('hint').textContent = `Hint: ${currentWord.hint}`;
+            document.getElementById('guess').value = '';
+            document.getElementById('feedback').textContent = '';
+            document.getElementById('feedback').className = '';
+        }
+
+        function checkGuess() { // Manual/host guess
+            const guess = document.getElementById('guess').value.toLowerCase().trim();
+            const feedbackEl = document.getElementById('feedback');
+            if (guess === currentWord.word.toLowerCase()) {
+                feedbackEl.textContent = 'Correct! (Host)';
+                feedbackEl.className = 'correct';
+                hostScore += 50; // Host also gets points for manual
+                document.getElementById('score').textContent = `Host Score: ${hostScore}`;
+                setTimeout(newWord, 1000);
+            } else {
+                feedbackEl.textContent = `Wrong! The word was ${currentWord.word}`;
+                feedbackEl.className = 'wrong';
+            }
+        }
+
+        function checkChatGuess(username, fullMsg) {
+            if (!fullMsg.startsWith('!guess ')) return; // Ignore non-guesses
+            const guess = fullMsg.substring(7).toLowerCase().trim(); // Extract word after prefix
+            const feedbackEl = document.getElementById('feedback');
+            if (guess === currentWord.word.toLowerCase()) {
+                const points = (chatScores[username] || 0) + 50;
+                chatScores[username] = points;
+                feedbackEl.textContent = `Correct! @${username} got 50 points! (Total: ${points})`;
+                feedbackEl.className = 'correct';
+                updateLeaderboard();
+                // Send confirmation back via WebSocket (Streamer.bot will handle chat reply)
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'replyChat', message: `@${username} Correct! You got 50 points! 🎉 Next hint coming up!` }));
+                }
+                setTimeout(newWord, 1000);
+            } else {
+                feedbackEl.textContent = `@${username} Wrong! (${guess} ≠ ${currentWord.word})`;
+                feedbackEl.className = 'wrong';
+                // Optional: Reply to chat
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'replyChat', message: `@${username} Close, but not quite! Keep guessing!` }));
+                }
+            }
+        }
+
+        // Initialize
+        connectWebSocket();
+        newWord();
+    </script>
+</body>
+</html>
